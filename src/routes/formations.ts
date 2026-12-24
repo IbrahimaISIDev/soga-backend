@@ -7,11 +7,14 @@ import { parsePagination } from '../lib/query';
 
 const router = Router();
 
+// Pôles affichés par le site public (libellés et filtres de /formations).
+export const POLES = ['technique', 'managerial', 'courte'] as const;
+
 const formationSchema = z.object({
   titre: z.string().min(1).max(200),
   slug: z.string().min(1).max(200).regex(/^[a-z0-9-]+$/),
   codeFiliere: z.string().min(1).max(50),
-  pole: z.string().min(1).max(50),
+  pole: z.enum(POLES),
   niveau: z.string().min(1).max(50),
   rythme: z.string().min(1).max(50),
   duree: z.string().max(50),
