@@ -74,7 +74,7 @@ npm run seed
 npm run dev
 ```
 
-Le serveur sera accessible sur `http://localhost:3000`
+Le serveur sera accessible sur `http://localhost:3001` (le site Next.js utilise le port 3000)
 
 ### Lancer Prisma Studio (interface visuelle de la base de données)
 ```bash
