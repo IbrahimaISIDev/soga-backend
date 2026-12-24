@@ -3,6 +3,7 @@ import { z } from 'zod';
 import prisma from '../lib/prisma';
 import { authMiddleware, optionalAuth, roleMiddleware } from '../middleware/auth';
 import { publishedFilter, isVisible } from '../lib/visibility';
+import { parsePagination } from '../lib/query';
 
 const router = Router();
 
@@ -23,7 +24,10 @@ const evenementSchema = z.object({
 // GET /api/evenements
 router.get('/', optionalAuth, async (req: Request, res: Response) => {
   try {
-    const { limit = '50', offset = '0', upcoming } = req.query;
+    const page = parsePagination(req);
+    if (!page.ok) return res.status(400).json({ success: false, error: page.error });
+    const { limit, offset } = page;
+    const { upcoming } = req.query;
 
     const where: any = { ...publishedFilter(req) };
     if (upcoming === 'true') {
@@ -33,8 +37,8 @@ router.get('/', optionalAuth, async (req: Request, res: Response) => {
     const [evenements, total] = await Promise.all([
       prisma.evenement.findMany({
         where,
-        take: Number(limit),
-        skip: Number(offset),
+        take: limit,
+        skip: offset,
         orderBy: { date: 'asc' }
       }),
       prisma.evenement.count({ where })
@@ -43,7 +47,7 @@ router.get('/', optionalAuth, async (req: Request, res: Response) => {
     res.json({
       success: true,
       data: evenements,
-      meta: { total, limit: Number(limit), offset: Number(offset) }
+      meta: { total, limit, offset }
     });
   } catch (error) {
     console.error('Get evenements error:', error);

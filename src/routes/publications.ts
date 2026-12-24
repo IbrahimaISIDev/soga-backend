@@ -3,6 +3,7 @@ import { z } from 'zod';
 import prisma from '../lib/prisma';
 import { authMiddleware, optionalAuth, roleMiddleware } from '../middleware/auth';
 import { publishedFilter, isVisible } from '../lib/visibility';
+import { parsePagination, parseYear } from '../lib/query';
 
 const router = Router();
 
@@ -22,20 +23,25 @@ const publicationSchema = z.object({
 
 router.get('/', optionalAuth, async (req: Request, res: Response) => {
   try {
-    const { limit = '50', offset = '0', year } = req.query;
+    const page = parsePagination(req);
+    if (!page.ok) return res.status(400).json({ success: false, error: page.error });
+    const { limit, offset } = page;
+    const yearParam = parseYear(req);
+    if (!yearParam.ok) return res.status(400).json({ success: false, error: yearParam.error });
+    const { year } = yearParam;
     const where: any = { ...publishedFilter(req) };
     if (year) {
-      const yearNum = parseInt(year as string);
+      const yearNum = year;
       where.date = {
         gte: new Date(`${yearNum}-01-01`),
         lt: new Date(`${yearNum + 1}-01-01`)
       };
     }
     const [publications, total] = await Promise.all([
-      prisma.publication.findMany({ where, take: Number(limit), skip: Number(offset), orderBy: { date: 'desc' } }),
+      prisma.publication.findMany({ where, take: limit, skip: offset, orderBy: { date: 'desc' } }),
       prisma.publication.count({ where })
     ]);
-    res.json({ success: true, data: publications, meta: { total, limit: Number(limit), offset: Number(offset) } });
+    res.json({ success: true, data: publications, meta: { total, limit, offset } });
   } catch (error) {
     console.error('Get publications error:', error);
     res.status(500).json({ success: false, error: 'Internal server error' });
