@@ -1,7 +1,8 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import prisma from '../lib/prisma';
-import { authMiddleware, roleMiddleware } from '../middleware/auth';
+import { authMiddleware, optionalAuth, roleMiddleware } from '../middleware/auth';
+import { publishedFilter, isVisible } from '../lib/visibility';
 
 const router = Router();
 
@@ -14,10 +15,10 @@ const partenaireSchema = z.object({
   published: z.boolean().optional()
 });
 
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', optionalAuth, async (req: Request, res: Response) => {
   try {
-    const { published, limit = '50', offset = '0' } = req.query;
-    const where = published !== undefined ? { published: published === 'true' } : {};
+    const { limit = '50', offset = '0' } = req.query;
+    const where = publishedFilter(req);
     const [partenaires, total] = await Promise.all([
       prisma.partenaire.findMany({ where, take: Number(limit), skip: Number(offset), orderBy: { createdAt: 'desc' } }),
       prisma.partenaire.count({ where })
@@ -29,10 +30,10 @@ router.get('/', async (req: Request, res: Response) => {
   }
 });
 
-router.get('/:id', async (req: Request, res: Response) => {
+router.get('/:id', optionalAuth, async (req: Request, res: Response) => {
   try {
     const partenaire = await prisma.partenaire.findUnique({ where: { id: req.params.id } });
-    if (!partenaire) return res.status(404).json({ success: false, error: 'Partenaire not found' });
+    if (!partenaire || !isVisible(req, partenaire)) return res.status(404).json({ success: false, error: 'Partenaire not found' });
     res.json({ success: true, data: partenaire });
   } catch (error) {
     console.error('Get partenaire error:', error);

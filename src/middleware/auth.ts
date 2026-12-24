@@ -42,6 +42,17 @@ export const authMiddleware = (req: Request, res: Response, next: NextFunction) 
   }
 };
 
+/**
+ * Pour les routes de lecture publiques : sans en-tête Authorization, la
+ * requête continue en anonyme ; avec un en-tête, le jeton doit être valide
+ * (sinon 401, pour que l'admin soit renvoyé vers /login plutôt que de voir
+ * silencieusement une liste amputée de ses brouillons).
+ */
+export const optionalAuth = (req: Request, res: Response, next: NextFunction) => {
+  if (!req.headers.authorization) return next();
+  return authMiddleware(req, res, next);
+};
+
 export const roleMiddleware = (roles: string[]) => {
   return (req: Request, res: Response, next: NextFunction) => {
     if (!req.user) {

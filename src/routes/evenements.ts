@@ -1,7 +1,8 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import prisma from '../lib/prisma';
-import { authMiddleware, roleMiddleware } from '../middleware/auth';
+import { authMiddleware, optionalAuth, roleMiddleware } from '../middleware/auth';
+import { publishedFilter, isVisible } from '../lib/visibility';
 
 const router = Router();
 
@@ -20,14 +21,11 @@ const evenementSchema = z.object({
 });
 
 // GET /api/evenements
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', optionalAuth, async (req: Request, res: Response) => {
   try {
-    const { published, limit = '50', offset = '0', upcoming } = req.query;
+    const { limit = '50', offset = '0', upcoming } = req.query;
 
-    const where: any = {};
-    if (published !== undefined) {
-      where.published = published === 'true';
-    }
+    const where: any = { ...publishedFilter(req) };
     if (upcoming === 'true') {
       where.date = { gte: new Date() };
     }
@@ -54,12 +52,12 @@ router.get('/', async (req: Request, res: Response) => {
 });
 
 // GET /api/evenements/:slug
-router.get('/:slug', async (req: Request, res: Response) => {
+router.get('/:slug', optionalAuth, async (req: Request, res: Response) => {
   try {
     const { slug } = req.params;
     const evenement = await prisma.evenement.findUnique({ where: { slug } });
 
-    if (!evenement) {
+    if (!evenement || !isVisible(req, evenement)) {
       return res.status(404).json({ success: false, error: 'Evenement not found' });
     }
 

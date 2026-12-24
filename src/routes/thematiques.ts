@@ -1,7 +1,8 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import prisma from '../lib/prisma';
-import { authMiddleware, roleMiddleware } from '../middleware/auth';
+import { authMiddleware, optionalAuth, roleMiddleware } from '../middleware/auth';
+import { publishedFilter, isVisible } from '../lib/visibility';
 
 const router = Router();
 
@@ -12,10 +13,10 @@ const thematiqueSchema = z.object({
   published: z.boolean().optional()
 });
 
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', optionalAuth, async (req: Request, res: Response) => {
   try {
-    const { published, limit = '50', offset = '0' } = req.query;
-    const where = published !== undefined ? { published: published === 'true' } : {};
+    const { limit = '50', offset = '0' } = req.query;
+    const where = publishedFilter(req);
     const [thematiques, total] = await Promise.all([
       prisma.thematique.findMany({ where, take: Number(limit), skip: Number(offset), orderBy: { createdAt: 'desc' } }),
       prisma.thematique.count({ where })
@@ -27,10 +28,10 @@ router.get('/', async (req: Request, res: Response) => {
   }
 });
 
-router.get('/:slug', async (req: Request, res: Response) => {
+router.get('/:slug', optionalAuth, async (req: Request, res: Response) => {
   try {
     const thematique = await prisma.thematique.findUnique({ where: { slug: req.params.slug } });
-    if (!thematique) return res.status(404).json({ success: false, error: 'Thematique not found' });
+    if (!thematique || !isVisible(req, thematique)) return res.status(404).json({ success: false, error: 'Thematique not found' });
     res.json({ success: true, data: thematique });
   } catch (error) {
     console.error('Get thematique error:', error);

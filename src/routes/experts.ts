@@ -1,7 +1,8 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import prisma from '../lib/prisma';
-import { authMiddleware, roleMiddleware } from '../middleware/auth';
+import { authMiddleware, optionalAuth, roleMiddleware } from '../middleware/auth';
+import { publishedFilter, isVisible } from '../lib/visibility';
 
 const router = Router();
 
@@ -16,10 +17,10 @@ const expertSchema = z.object({
   published: z.boolean().optional()
 });
 
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', optionalAuth, async (req: Request, res: Response) => {
   try {
-    const { published, limit = '50', offset = '0' } = req.query;
-    const where = published !== undefined ? { published: published === 'true' } : {};
+    const { limit = '50', offset = '0' } = req.query;
+    const where = publishedFilter(req);
     const [experts, total] = await Promise.all([
       prisma.expert.findMany({ where, take: Number(limit), skip: Number(offset), orderBy: { createdAt: 'desc' } }),
       prisma.expert.count({ where })
@@ -31,10 +32,10 @@ router.get('/', async (req: Request, res: Response) => {
   }
 });
 
-router.get('/:id', async (req: Request, res: Response) => {
+router.get('/:id', optionalAuth, async (req: Request, res: Response) => {
   try {
     const expert = await prisma.expert.findUnique({ where: { id: req.params.id } });
-    if (!expert) return res.status(404).json({ success: false, error: 'Expert not found' });
+    if (!expert || !isVisible(req, expert)) return res.status(404).json({ success: false, error: 'Expert not found' });
     res.json({ success: true, data: expert });
   } catch (error) {
     console.error('Get expert error:', error);

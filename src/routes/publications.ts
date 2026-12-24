@@ -1,7 +1,8 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import prisma from '../lib/prisma';
-import { authMiddleware, roleMiddleware } from '../middleware/auth';
+import { authMiddleware, optionalAuth, roleMiddleware } from '../middleware/auth';
+import { publishedFilter, isVisible } from '../lib/visibility';
 
 const router = Router();
 
@@ -19,13 +20,10 @@ const publicationSchema = z.object({
   published: z.boolean().optional()
 });
 
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', optionalAuth, async (req: Request, res: Response) => {
   try {
-    const { published, limit = '50', offset = '0', year } = req.query;
-    const where: any = {};
-    if (published !== undefined) {
-      where.published = published === 'true';
-    }
+    const { limit = '50', offset = '0', year } = req.query;
+    const where: any = { ...publishedFilter(req) };
     if (year) {
       const yearNum = parseInt(year as string);
       where.date = {
@@ -44,10 +42,10 @@ router.get('/', async (req: Request, res: Response) => {
   }
 });
 
-router.get('/:slug', async (req: Request, res: Response) => {
+router.get('/:slug', optionalAuth, async (req: Request, res: Response) => {
   try {
     const publication = await prisma.publication.findUnique({ where: { slug: req.params.slug } });
-    if (!publication) return res.status(404).json({ success: false, error: 'Publication not found' });
+    if (!publication || !isVisible(req, publication)) return res.status(404).json({ success: false, error: 'Publication not found' });
     res.json({ success: true, data: publication });
   } catch (error) {
     console.error('Get publication error:', error);
