@@ -4,7 +4,7 @@ Backend API custom pour le site institutionnel SOGA Senegal.
 
 ## Stack Technique
 
-- **Runtime** : Node.js 20.x LTS
+- **Runtime** : Node.js 22.x LTS
 - **Framework** : Express.js
 - **ORM** : Prisma
 - **Base de données** : PostgreSQL
@@ -16,7 +16,7 @@ Backend API custom pour le site institutionnel SOGA Senegal.
 
 ### Prérequis
 
-- Node.js 20.x LTS
+- Node.js 22.x LTS
 - PostgreSQL 15.x
 - npm ou yarn
 
@@ -142,21 +142,36 @@ npm run migrate
 
 ## Déploiement
 
-### Sur VPS avec PM2
+Le backend tourne en conteneur Docker sur le VPS (`Dockerfile` +
+`docker-compose.prod.yml`), derrière le Caddy partagé. Procédure complète :
+[frontend/DEPLOYMENT.md](../frontend/DEPLOYMENT.md).
 
-1. Build le projet :
+L'image :
+
+- est construite en plusieurs étapes : l'image finale ne contient que les
+  dépendances de production (dont `prisma` et `tsx`, nécessaires aux
+  commandes d'exploitation ci-dessous) ;
+- tourne avec l'utilisateur non privilégié `node` ; le code est en lecture
+  seule, seul `uploads/` est accessible en écriture ;
+- **applique les migrations au démarrage** (`prisma migrate deploy`) : si une
+  migration échoue, le conteneur s'arrête au lieu de servir une API
+  incohérente ;
+- expose un `HEALTHCHECK` sur `/api/health` et utilise `tini` pour s'arrêter
+  proprement.
+
+Le service `api` du compose tourne sans aucune capacité Linux
+(`cap_drop: ALL`) et avec `no-new-privileges`.
+
+Commandes d'exploitation (depuis le dossier du compose sur le VPS) :
+
 ```bash
-npm run build
-```
+# Créer l'admin initial (mot de passe par défaut : à changer aussitôt)
+docker compose -f docker-compose.prod.yml --env-file .env.production -p soga-backend exec api npx tsx prisma/seed.ts
 
-2. Configurer PM2 :
-```bash
-pm2 start dist/server.js --name soga-api
-pm2 save
-pm2 startup
+# Changer l'email / le mot de passe admin
+docker compose -f docker-compose.prod.yml --env-file .env.production -p soga-backend exec \
+  -e ADMIN_EMAIL=... -e ADMIN_PASSWORD=... api npx tsx scripts/set-admin-credentials.ts
 ```
-
-3. Configurer Nginx comme reverse proxy vers `http://localhost:3000`
 
 ## Structure du projet
 

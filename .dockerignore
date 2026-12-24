@@ -1,8 +1,14 @@
 node_modules
 dist
-.env
-.env.local
-.env.production
 uploads
-*.log
 .git
+.gitignore
+*.log
+coverage
+# Aucun fichier d'environnement ne doit entrer dans l'image (secrets).
+.env
+.env.*
+Dockerfile
+.dockerignore
+docker-compose*.yml
+*.md
