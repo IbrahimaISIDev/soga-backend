@@ -38,7 +38,7 @@ cp .env.example .env
 NODE_ENV=development
 PORT=3000
 DATABASE_URL="postgresql://user:password@localhost:5432/soga_db"
-JWT_SECRET=your-super-secret-jwt-key-min-32-chars
+JWT_SECRET=          # obligatoire, ≥ 32 caractères : openssl rand -hex 32
 JWT_EXPIRES_IN=7d
 UPLOAD_DIR=./uploads
 MAX_FILE_SIZE=5242880

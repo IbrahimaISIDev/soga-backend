@@ -3,6 +3,7 @@ import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import prisma from '../lib/prisma';
+import { JWT_SECRET, JWT_EXPIRES_IN, JWT_ALGORITHM } from '../lib/config';
 import { authMiddleware, roleMiddleware } from '../middleware/auth';
 
 const router = Router();
@@ -46,8 +47,8 @@ router.post('/login', async (req: Request, res: Response) => {
 
     const token = jwt.sign(
       { id: user.id, email: user.email, role: user.role },
-      process.env.JWT_SECRET || 'secret',
-      { expiresIn: process.env.JWT_EXPIRES_IN || '7d' } as jwt.SignOptions
+      JWT_SECRET,
+      { expiresIn: JWT_EXPIRES_IN, algorithm: JWT_ALGORITHM } as jwt.SignOptions
     );
 
     res.json({
@@ -147,7 +148,7 @@ router.get('/me', async (req: Request, res: Response) => {
     }
 
     const token = authHeader.split(' ')[1];
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret') as any;
+    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: [JWT_ALGORITHM] }) as any;
 
     const user = await prisma.user.findUnique({
       where: { id: decoded.id },
