@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
+import { JWT_SECRET, JWT_ALGORITHM } from '../lib/config';
 
 declare global {
   namespace Express {
@@ -26,7 +27,7 @@ export const authMiddleware = (req: Request, res: Response, next: NextFunction) 
   const token = authHeader.split(' ')[1]; // Bearer TOKEN
 
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret') as any;
+    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: [JWT_ALGORITHM] }) as any;
     req.user = {
       id: decoded.id,
       email: decoded.email,
@@ -39,6 +40,17 @@ export const authMiddleware = (req: Request, res: Response, next: NextFunction) 
       error: 'Invalid or expired token' 
     });
   }
+};
+
+/**
+ * Pour les routes de lecture publiques : sans en-tête Authorization, la
+ * requête continue en anonyme ; avec un en-tête, le jeton doit être valide
+ * (sinon 401, pour que l'admin soit renvoyé vers /login plutôt que de voir
+ * silencieusement une liste amputée de ses brouillons).
+ */
+export const optionalAuth = (req: Request, res: Response, next: NextFunction) => {
+  if (!req.headers.authorization) return next();
+  return authMiddleware(req, res, next);
 };
 
 export const roleMiddleware = (roles: string[]) => {

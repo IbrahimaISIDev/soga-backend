@@ -31,6 +31,12 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
     volumes:
       - soga_uploads:/app/uploads
+    # L'API n'a besoin d'aucune capacité Linux particulière (port 3000 > 1024)
+    # et ne doit jamais pouvoir regagner des privilèges.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       internal:
       edge:

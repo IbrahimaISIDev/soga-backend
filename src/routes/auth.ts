@@ -3,6 +3,8 @@ import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import prisma from '../lib/prisma';
+import { JWT_SECRET, JWT_EXPIRES_IN, JWT_ALGORITHM } from '../lib/config';
+import { authMiddleware, roleMiddleware } from '../middleware/auth';
 
 const router = Router();
 
@@ -45,8 +47,8 @@ router.post('/login', async (req: Request, res: Response) => {
 
     const token = jwt.sign(
       { id: user.id, email: user.email, role: user.role },
-      process.env.JWT_SECRET || 'secret',
-      { expiresIn: process.env.JWT_EXPIRES_IN || '7d' } as jwt.SignOptions
+      JWT_SECRET,
+      { expiresIn: JWT_EXPIRES_IN, algorithm: JWT_ALGORITHM } as jwt.SignOptions
     );
 
     res.json({
@@ -77,8 +79,10 @@ router.post('/login', async (req: Request, res: Response) => {
   }
 });
 
-// POST /api/auth/register
-router.post('/register', async (req: Request, res: Response) => {
+// POST /api/auth/register — création d'un compte par un admin connecté.
+// Jamais publique : sans ces middlewares, n'importe qui pouvait se créer
+// un compte avec role "admin" et prendre la main sur tout le contenu.
+router.post('/register', authMiddleware, roleMiddleware(['admin']), async (req: Request, res: Response) => {
   try {
     const data = registerSchema.parse(req.body);
 
@@ -104,22 +108,15 @@ router.post('/register', async (req: Request, res: Response) => {
       }
     });
 
-    const token = jwt.sign(
-      { id: user.id, email: user.email, role: user.role },
-      process.env.JWT_SECRET || 'secret',
-      { expiresIn: process.env.JWT_EXPIRES_IN || '7d' } as jwt.SignOptions
-    );
-
+    // Pas de jeton renvoyé : c'est l'admin qui crée le compte, le nouvel
+    // utilisateur se connectera lui-même via /login.
     res.status(201).json({
       success: true,
       data: {
-        token,
-        user: {
-          id: user.id,
-          email: user.email,
-          nom: user.nom,
-          role: user.role
-        }
+        id: user.id,
+        email: user.email,
+        nom: user.nom,
+        role: user.role
       }
     });
   } catch (error) {
@@ -151,7 +148,7 @@ router.get('/me', async (req: Request, res: Response) => {
     }
 
     const token = authHeader.split(' ')[1];
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret') as any;
+    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: [JWT_ALGORITHM] }) as any;
 
     const user = await prisma.user.findUnique({
       where: { id: decoded.id },

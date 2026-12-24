@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typage, build et audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Valeur fictive : prisma validate exige que la variable existe, aucune connexion n'est ouverte.
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/soga_ci
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Schéma Prisma
+        run: |
+          npx prisma validate
+          npx prisma generate
+
+      - name: Build (tsc)
+        run: npm run build
+
+      - name: Audit des dépendances de production
+        run: npm audit --omit=dev --audit-level=high
+
+  docker:
+    name: Image Docker et démarrage
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: soga_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d soga_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      API: http://127.0.0.1:3000/api
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build de l'image
+        run: docker build -t soga-backend:ci .
+
+      - name: Démarrage du conteneur (migrations incluses)
+        run: |
+          docker run -d --name api --network host \
+            -e NODE_ENV=production \
+            -e DATABASE_URL=postgresql://ci:ci@127.0.0.1:5432/soga_ci \
+            -e JWT_SECRET="$(openssl rand -hex 32)" \
+            soga-backend:ci
+          for _ in $(seq 1 30); do
+            curl -fsS "$API/health" > /dev/null && exit 0
+            sleep 2
+          done
+          echo "L'API n'a pas démarré" >&2
+          exit 1
+
+      - name: Tests de fumée
+        run: |
+          set -euo pipefail
+          test "$(docker exec api id -u)" != "0" || { echo "Le conteneur tourne en root" >&2; exit 1; }
+
+          code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+          expect() { [ "$1" = "$2" ] || { echo "$3 : attendu $2, obtenu $1" >&2; exit 1; }; }
+
+          expect "$(code "$API/formations")" 200 "Liste publique"
+          expect "$(code "$API/formations?limit=abc")" 400 "Pagination invalide"
+          expect "$(code -X POST "$API/formations" -H 'content-type: application/json' -d '{}')" 401 "Écriture sans jeton"
+
+          docker exec api npx tsx prisma/seed.ts > /dev/null
+          email=ci-admin@example.invalid
+          password="$(openssl rand -hex 16)"
+          docker exec -e ADMIN_EMAIL="$email" -e ADMIN_PASSWORD="$password" api npx tsx scripts/set-admin-credentials.ts > /dev/null
+
+          token="$(curl -fsS -X POST "$API/auth/login" -H 'content-type: application/json' \
+            -d "{\"email\":\"$email\",\"password\":\"$password\"}" | node -pe 'JSON.parse(require("fs").readFileSync(0)).data.token')"
+          expect "$(code -X POST "$API/formations" -H 'content-type: application/json' -H "Authorization: Bearer $token" -d '{"titre":""}')" 400 "Validation des données"
+          expect "$(code -X POST "$API/auth/login" -H 'content-type: application/json' -d "{\"email\":\"$email\",\"password\":\"mauvais-mdp\"}")" 401 "Mauvais mot de passe"
+          echo "Tests de fumée réussis"
+
+      - name: Journaux du conteneur
+        if: failure()
+        run: docker logs api

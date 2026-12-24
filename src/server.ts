@@ -1,7 +1,7 @@
+import './lib/config'; // charge .env et valide JWT_SECRET avant tout le reste
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
 
@@ -18,8 +18,6 @@ import publicationRoutes from './routes/publications';
 import thematiqueRoutes from './routes/thematiques';
 import institutionRoutes from './routes/institution';
 import uploadRoutes from './routes/upload';
-
-dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 3001;

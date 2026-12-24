@@ -1,7 +1,9 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import prisma from '../lib/prisma';
-import { authMiddleware, roleMiddleware } from '../middleware/auth';
+import { authMiddleware, optionalAuth, roleMiddleware } from '../middleware/auth';
+import { publishedFilter, isVisible } from '../lib/visibility';
+import { parsePagination, parseYear } from '../lib/query';
 
 const router = Router();
 
@@ -17,16 +19,18 @@ const articleSchema = z.object({
 });
 
 // GET /api/articles
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', optionalAuth, async (req: Request, res: Response) => {
   try {
-    const { published, limit = '50', offset = '0', year, month } = req.query;
+    const page = parsePagination(req);
+    if (!page.ok) return res.status(400).json({ success: false, error: page.error });
+    const { limit, offset } = page;
+    const yearParam = parseYear(req);
+    if (!yearParam.ok) return res.status(400).json({ success: false, error: yearParam.error });
+    const { year } = yearParam;
 
-    const where: any = {};
-    if (published !== undefined) {
-      where.published = published === 'true';
-    }
+    const where: any = { ...publishedFilter(req) };
     if (year) {
-      const yearNum = parseInt(year as string);
+      const yearNum = year;
       where.date = {
         ...where.date,
         gte: new Date(`${yearNum}-01-01`),
@@ -37,8 +41,8 @@ router.get('/', async (req: Request, res: Response) => {
     const [articles, total] = await Promise.all([
       prisma.article.findMany({
         where,
-        take: Number(limit),
-        skip: Number(offset),
+        take: limit,
+        skip: offset,
         orderBy: { date: 'desc' }
       }),
       prisma.article.count({ where })
@@ -47,7 +51,7 @@ router.get('/', async (req: Request, res: Response) => {
     res.json({
       success: true,
       data: articles,
-      meta: { total, limit: Number(limit), offset: Number(offset) }
+      meta: { total, limit, offset }
     });
   } catch (error) {
     console.error('Get articles error:', error);
@@ -56,12 +60,12 @@ router.get('/', async (req: Request, res: Response) => {
 });
 
 // GET /api/articles/:slug
-router.get('/:slug', async (req: Request, res: Response) => {
+router.get('/:slug', optionalAuth, async (req: Request, res: Response) => {
   try {
     const { slug } = req.params;
     const article = await prisma.article.findUnique({ where: { slug } });
 
-    if (!article) {
+    if (!article || !isVisible(req, article)) {
       return res.status(404).json({ success: false, error: 'Article not found' });
     }
 

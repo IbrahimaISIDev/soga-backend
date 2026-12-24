@@ -1,7 +1,9 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import prisma from '../lib/prisma';
-import { authMiddleware, roleMiddleware } from '../middleware/auth';
+import { authMiddleware, optionalAuth, roleMiddleware } from '../middleware/auth';
+import { publishedFilter, isVisible } from '../lib/visibility';
+import { parsePagination } from '../lib/query';
 
 const router = Router();
 
@@ -20,25 +22,27 @@ const equipeSchema = z.object({
   published: z.boolean().optional()
 });
 
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', optionalAuth, async (req: Request, res: Response) => {
   try {
-    const { published, limit = '50', offset = '0' } = req.query;
-    const where = published !== undefined ? { published: published === 'true' } : {};
+    const page = parsePagination(req);
+    if (!page.ok) return res.status(400).json({ success: false, error: page.error });
+    const { limit, offset } = page;
+    const where = publishedFilter(req);
     const [equipe, total] = await Promise.all([
-      prisma.equipe.findMany({ where, take: Number(limit), skip: Number(offset), orderBy: { createdAt: 'desc' } }),
+      prisma.equipe.findMany({ where, take: limit, skip: offset, orderBy: { createdAt: 'desc' } }),
       prisma.equipe.count({ where })
     ]);
-    res.json({ success: true, data: equipe, meta: { total, limit: Number(limit), offset: Number(offset) } });
+    res.json({ success: true, data: equipe, meta: { total, limit, offset } });
   } catch (error) {
     console.error('Get equipe error:', error);
     res.status(500).json({ success: false, error: 'Internal server error' });
   }
 });
 
-router.get('/:id', async (req: Request, res: Response) => {
+router.get('/:id', optionalAuth, async (req: Request, res: Response) => {
   try {
     const membre = await prisma.equipe.findUnique({ where: { id: req.params.id } });
-    if (!membre) return res.status(404).json({ success: false, error: 'Equipe member not found' });
+    if (!membre || !isVisible(req, membre)) return res.status(404).json({ success: false, error: 'Equipe member not found' });
     res.json({ success: true, data: membre });
   } catch (error) {
     console.error('Get equipe member error:', error);

@@ -1,7 +1,9 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import prisma from '../lib/prisma';
-import { authMiddleware, roleMiddleware } from '../middleware/auth';
+import { authMiddleware, optionalAuth, roleMiddleware } from '../middleware/auth';
+import { publishedFilter, isVisible } from '../lib/visibility';
+import { parsePagination } from '../lib/query';
 
 const router = Router();
 
@@ -36,17 +38,19 @@ const formationSchema = z.object({
 });
 
 // GET /api/formations
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', optionalAuth, async (req: Request, res: Response) => {
   try {
-    const { published, limit = '50', offset = '0' } = req.query;
+    const page = parsePagination(req);
+    if (!page.ok) return res.status(400).json({ success: false, error: page.error });
+    const { limit, offset } = page;
 
-    const where = published !== undefined ? { published: published === 'true' } : {};
+    const where = publishedFilter(req);
 
     const [formations, total] = await Promise.all([
       prisma.formation.findMany({
         where,
-        take: Number(limit),
-        skip: Number(offset),
+        take: limit,
+        skip: offset,
         orderBy: { createdAt: 'desc' }
       }),
       prisma.formation.count({ where })
@@ -57,8 +61,8 @@ router.get('/', async (req: Request, res: Response) => {
       data: formations,
       meta: {
         total,
-        limit: Number(limit),
-        offset: Number(offset)
+        limit,
+        offset
       }
     });
   } catch (error) {
@@ -71,7 +75,7 @@ router.get('/', async (req: Request, res: Response) => {
 });
 
 // GET /api/formations/:slug
-router.get('/:slug', async (req: Request, res: Response) => {
+router.get('/:slug', optionalAuth, async (req: Request, res: Response) => {
   try {
     const { slug } = req.params;
 
@@ -79,7 +83,7 @@ router.get('/:slug', async (req: Request, res: Response) => {
       where: { slug }
     });
 
-    if (!formation) {
+    if (!formation || !isVisible(req, formation)) {
       return res.status(404).json({ 
         success: false, 
         error: 'Formation not found' 
