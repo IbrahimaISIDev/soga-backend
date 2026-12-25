@@ -7,16 +7,19 @@ import { parsePagination } from '../lib/query';
 
 const router = Router();
 
-// Pôles affichés par le site public (libellés et filtres de /formations).
+// Valeurs attendues par le site public (libellés, filtres du catalogue /formations).
+// À garder alignées sur frontend/src/lib/formation-options.ts.
 export const POLES = ['technique', 'managerial', 'courte'] as const;
+export const NIVEAUX = ['Technicien Spécialisé', 'BTS', 'Licence', 'Master'] as const;
+export const RYTHMES = ['Temps plein', 'Alternance'] as const;
 
 const formationSchema = z.object({
   titre: z.string().min(1).max(200),
   slug: z.string().min(1).max(200).regex(/^[a-z0-9-]+$/),
   codeFiliere: z.string().min(1).max(50),
   pole: z.enum(POLES),
-  niveau: z.string().min(1).max(50),
-  rythme: z.string().min(1).max(50),
+  niveau: z.enum(NIVEAUX),
+  rythme: z.enum(RYTHMES),
   duree: z.string().max(50),
   description: z.string().optional(),
   image: z.string().optional(),
